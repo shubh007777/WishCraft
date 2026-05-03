@@ -1,0 +1,979 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>💌 Something special for you…</title>
+  <meta name="description" content="Someone has something magical for you. Open to find out." />
+
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link href="https://fonts.googleapis.com/css2?family=Syne:wght@400;600;700;800&family=Inter:wght@300;400;500&display=swap" rel="stylesheet" />
+
+  <!--
+    FIX: Load GSAP from primary CDN with an automatic fallback to
+    a second CDN. TextPlugin is loaded the same way.
+    If BOTH CDNs fail (offline / firewall), a lightweight native
+    typewriter replaces TextPlugin so the page ALWAYS works.
+  -->
+  <script>
+    // ── Resilient script loader ──────────────────────────────
+    // Tries src1 first; if it fails within 4 s, injects src2.
+    function loadScript(src1, src2, onDone) {
+      var s = document.createElement('script');
+      var timer = setTimeout(function() {
+        // src1 is slow/blocked — try fallback
+        s.onload = s.onerror = null;
+        var s2 = document.createElement('script');
+        s2.src = src2;
+        s2.onload  = onDone;
+        s2.onerror = onDone; // even if fallback fails, call onDone
+        document.head.appendChild(s2);
+      }, 4000);
+      s.onload = function() { clearTimeout(timer); onDone(); };
+      s.onerror = function() {
+        clearTimeout(timer);
+        var s2 = document.createElement('script');
+        s2.src = src2;
+        s2.onload  = onDone;
+        s2.onerror = onDone;
+        document.head.appendChild(s2);
+      };
+      s.src = src1;
+      document.head.appendChild(s);
+    }
+
+    // ── Native typewriter (zero-dependency fallback) ─────────
+    // Used when TextPlugin cannot load. Mimics gsap.to(el,{text:…})
+    function nativeTypewriter(el, text, duration, onComplete) {
+      el.textContent = '';
+      var chars   = text.split('');
+      var delay   = (duration * 1000) / chars.length;
+      var i       = 0;
+      var interval = setInterval(function() {
+        el.textContent += chars[i++];
+        if (i >= chars.length) {
+          clearInterval(interval);
+          if (onComplete) onComplete();
+        }
+      }, delay);
+    }
+
+    // ── Flag: set to true once TextPlugin is available ───────
+    window._textPluginReady = false;
+
+    // Step 1: load GSAP core
+    loadScript(
+      'https://cdnjs.cloudflare.com/ajax/libs/gsap/3.12.5/gsap.min.js',
+      'https://cdn.jsdelivr.net/npm/gsap@3.12.5/dist/gsap.min.js',
+      function() {
+        if (typeof gsap === 'undefined') {
+          // Both GSAP CDNs failed — create a minimal shim so the
+          // page renders without crashing.
+          window.gsap = {
+            to:     function(t,p){ if(p&&p.onComplete) setTimeout(p.onComplete, (p.delay||0)*1000+(p.duration||0)*1000); },
+            from:   function(){},
+            fromTo: function(t,f,p){ if(p&&p.onComplete) setTimeout(p.onComplete,(p.delay||0)*1000+(p.duration||0)*1000); },
+            registerPlugin: function(){}
+          };
+          window._textPluginReady = false;
+          window._gsapShim = true;
+          console.warn('[WishCraft] GSAP unavailable — using shim');
+          document.dispatchEvent(new Event('scriptsReady'));
+          return;
+        }
+
+        // Step 2: load TextPlugin
+        loadScript(
+          'https://cdnjs.cloudflare.com/ajax/libs/gsap/3.12.5/TextPlugin.min.js',
+          'https://cdn.jsdelivr.net/npm/gsap@3.12.5/dist/TextPlugin.min.js',
+          function() {
+            if (typeof TextPlugin !== 'undefined') {
+              gsap.registerPlugin(TextPlugin);
+              window._textPluginReady = true;
+              console.log('[WishCraft] GSAP + TextPlugin loaded OK');
+            } else {
+              // TextPlugin failed — GSAP is fine, typewriter uses native fallback
+              window._textPluginReady = false;
+              console.warn('[WishCraft] TextPlugin failed — using native typewriter');
+            }
+            document.dispatchEvent(new Event('scriptsReady'));
+          }
+        );
+      }
+    );
+  </script>
+
+  <style>
+    *, *::before, *::after { margin: 0; padding: 0; box-sizing: border-box; }
+
+    :root {
+      --bg:     #06040f;
+      --purple: #a855f7;
+      --blue:   #6366f1;
+      --pink:   #ec4899;
+      --text:   #f1f0f5;
+      --muted:  #9ca3af;
+    }
+
+    html, body {
+      height: 100%;
+      overflow: hidden;
+      background: var(--bg);
+      color: var(--text);
+      font-family: 'Inter', sans-serif;
+    }
+
+    #canvas { position: fixed; inset: 0; z-index: 0; pointer-events: none; }
+
+    .orb {
+      position: fixed; border-radius: 50%;
+      filter: blur(120px); pointer-events: none; z-index: 0;
+    }
+    .orb-1 { width:700px;height:700px; background:radial-gradient(circle,rgba(168,85,247,0.25),transparent 70%); top:-200px;left:-200px; }
+    .orb-2 { width:600px;height:600px; background:radial-gradient(circle,rgba(59,130,246,0.2),transparent 70%); bottom:-150px;right:-150px; }
+    .orb-3 { width:400px;height:400px; background:radial-gradient(circle,rgba(236,72,153,0.18),transparent 70%); top:35%;left:40%; opacity:0; transition:opacity 2s; }
+
+    .scene {
+      position: relative; z-index: 1;
+      width: 100%; height: 100%;
+      display: flex; align-items: center; justify-content: center;
+    }
+
+    .step {
+      position: absolute; inset: 0;
+      display: flex; flex-direction: column;
+      align-items: center; justify-content: center;
+      padding: 2rem; text-align: center;
+      opacity: 0; pointer-events: none;
+    }
+    .step.active { opacity: 1; pointer-events: all; }
+
+    .hey-text {
+      font-family: 'Syne', sans-serif;
+      font-size: clamp(2.5rem, 8vw, 5rem);
+      font-weight: 800;
+      background: linear-gradient(135deg, #c084fc, #818cf8, #67e8f9);
+      -webkit-background-clip: text; -webkit-text-fill-color: transparent; background-clip: text;
+      letter-spacing: -0.02em; line-height: 1.1; min-height: 1.2em;
+    }
+
+    .sub-text {
+      font-size: clamp(1rem, 3vw, 1.35rem);
+      color: var(--muted); margin-top: 1rem; font-weight: 300;
+    }
+
+    .glow-text {
+      font-family: 'Syne', sans-serif;
+      font-size: clamp(1.8rem, 5vw, 3rem); font-weight: 700; color: white;
+      text-shadow: 0 0 20px rgba(168,85,247,0.9), 0 0 60px rgba(168,85,247,0.5);
+      line-height: 1.3; animation: glowPulse 2.5s ease-in-out infinite;
+      min-height: 1.3em;
+    }
+
+    @keyframes glowPulse {
+      0%,100% { text-shadow: 0 0 20px rgba(168,85,247,0.9), 0 0 60px rgba(168,85,247,0.5); }
+      50%     { text-shadow: 0 0 40px rgba(168,85,247,1), 0 0 100px rgba(168,85,247,0.7), 0 0 160px rgba(99,102,241,0.4); }
+    }
+
+    .big-msg {
+      font-family: 'Syne', sans-serif;
+      font-size: clamp(2rem, 6vw, 4rem); font-weight: 800;
+      background: linear-gradient(135deg, #fbbf24, #f472b6, #c084fc);
+      -webkit-background-clip: text; -webkit-text-fill-color: transparent; background-clip: text;
+      letter-spacing: -0.02em; line-height: 1.2;
+    }
+
+    .personalized-msg {
+      font-size: clamp(1.05rem, 2.5vw, 1.4rem);
+      color: rgba(255,255,255,0.85); line-height: 1.7;
+      max-width: 520px; font-weight: 300; margin-top: 1.25rem;
+      white-space: pre-line;
+    }
+
+    .magic-btn {
+      margin-top: 2.5rem; padding: 1rem 2.5rem;
+      border: none; border-radius: 999px;
+      font-family: 'Syne', sans-serif; font-size: 1.05rem; font-weight: 700;
+      cursor: pointer; letter-spacing: 0.04em;
+      transition: transform 0.2s, box-shadow 0.2s;
+      position: relative; overflow: hidden;
+    }
+    .magic-btn::before {
+      content: ''; position: absolute; inset: 0;
+      background: linear-gradient(135deg, rgba(255,255,255,0.18), transparent);
+      pointer-events: none;
+    }
+
+    .btn-primary {
+      background: linear-gradient(135deg, #a855f7, #6366f1, #3b82f6);
+      color: white;
+      box-shadow: 0 4px 30px rgba(168,85,247,0.45);
+    }
+    .btn-primary:hover { transform: translateY(-3px) scale(1.03); box-shadow: 0 10px 50px rgba(168,85,247,0.6); }
+    .btn-primary:active { transform: scale(0.97); }
+
+    .btn-secondary {
+      background: rgba(255,255,255,0.06);
+      border: 1px solid rgba(255,255,255,0.15);
+      color: rgba(255,255,255,0.7);
+    }
+    .btn-secondary:hover { background: rgba(255,255,255,0.1); transform: translateY(-2px); }
+
+    .float-particles { position: absolute; inset: 0; pointer-events: none; }
+
+    .fp {
+      position: absolute; font-size: 1.5rem;
+      animation: floatUp var(--dur, 6s) ease-in-out infinite var(--del, 0s);
+      opacity: 0;
+    }
+    @keyframes floatUp {
+      0%   { transform: translateY(0) rotate(0deg); opacity: 0; }
+      15%  { opacity: 0.8; }
+      85%  { opacity: 0.5; }
+      100% { transform: translateY(-120px) rotate(30deg); opacity: 0; }
+    }
+
+    .progress {
+      position: fixed; bottom: 2rem; left: 50%; transform: translateX(-50%);
+      display: flex; gap: 8px; z-index: 10;
+    }
+    .dot {
+      width: 7px; height: 7px; border-radius: 50%;
+      background: rgba(255,255,255,0.2); transition: all 0.35s;
+    }
+    .dot.active {
+      background: var(--purple);
+      box-shadow: 0 0 10px rgba(168,85,247,0.7);
+      transform: scale(1.3);
+    }
+
+    .from-badge {
+      display: inline-flex; align-items: center; gap: 0.5rem;
+      padding: 0.5rem 1.25rem;
+      background: rgba(168,85,247,0.12); border: 1px solid rgba(168,85,247,0.3);
+      border-radius: 999px; font-size: 0.85rem; color: #c084fc;
+      margin-top: 1rem; font-weight: 500;
+    }
+
+    .no-data {
+      text-align: center; padding: 3rem; max-width: 480px;
+    }
+    .no-data h2 {
+      font-family: 'Syne', sans-serif; font-size: 2rem;
+      background: linear-gradient(135deg, #c084fc, #818cf8);
+      -webkit-background-clip: text; -webkit-text-fill-color: transparent; background-clip: text;
+      margin-bottom: 1rem;
+    }
+    .no-data p { color: var(--muted); margin-bottom: 1.5rem; line-height: 1.7; }
+    .back-link {
+      display: inline-block; padding: 0.75rem 2rem;
+      background: linear-gradient(135deg, #a855f7, #6366f1);
+      color: white; border-radius: 999px; text-decoration: none;
+      font-family: 'Syne', sans-serif; font-weight: 600;
+    }
+
+    .envelope {
+      font-size: 5rem;
+      animation: envelopePulse 2s ease-in-out infinite;
+      filter: drop-shadow(0 0 30px rgba(168,85,247,0.6));
+    }
+    @keyframes envelopePulse {
+      0%,100% { transform: scale(1) rotate(-5deg); }
+      50%     { transform: scale(1.1) rotate(5deg); filter: drop-shadow(0 0 50px rgba(168,85,247,0.9)); }
+    }
+
+    .ring-wrap { position: relative; margin-bottom: 2rem; }
+    .ring {
+      position: absolute; border-radius: 50%;
+      border: 1px solid rgba(168,85,247,0.25);
+      top: 50%; left: 50%; transform: translate(-50%,-50%);
+      animation: ringExpand 3s ease-out infinite;
+    }
+    .ring:nth-child(2) { animation-delay: 1s; }
+    .ring:nth-child(3) { animation-delay: 2s; }
+    @keyframes ringExpand {
+      0%   { width:80px; height:80px; opacity:0.8; }
+      100% { width:280px; height:280px; opacity:0; }
+    }
+
+    .rain-emoji {
+      position: fixed; top: -60px;
+      z-index: 5; pointer-events: none;
+    }
+  </style>
+</head>
+<body>
+
+<canvas id="canvas"></canvas>
+<div class="orb orb-1"></div>
+<div class="orb orb-2"></div>
+<div class="orb orb-3" id="orb3"></div>
+
+<div class="scene" id="scene">
+  <!-- STEP 1 -->
+  <div class="step" id="step1">
+    <p id="heyText" class="hey-text"></p>
+    <p class="sub-text" id="step1Sub" style="opacity:0">You have a message waiting for you ✨</p>
+  </div>
+
+  <!-- STEP 2 -->
+  <div class="step" id="step2">
+    <div class="envelope">💌</div>
+    <p class="sub-text" style="margin-top:1.5rem;font-size:1.1rem">Someone has something special for you</p>
+    <button class="magic-btn btn-primary" onclick="goStep(3)">Open it 💫</button>
+  </div>
+
+  <!-- STEP 3 -->
+  <div class="step" id="step3">
+    <div class="ring-wrap">
+      <div class="ring"></div>
+      <div class="ring"></div>
+      <div class="ring"></div>
+      <span style="font-size:3.5rem;position:relative;z-index:1;filter:drop-shadow(0 0 20px rgba(168,85,247,0.8))">💜</span>
+    </div>
+    <p class="glow-text" id="senderReveal"></p>
+    <p class="sub-text" style="margin-top:1rem">has something to tell you</p>
+    <div class="float-particles" id="floatParts"></div>
+    <button class="magic-btn btn-primary" style="margin-top:2rem" onclick="triggerCelebration()">What is it? 🎁</button>
+  </div>
+
+  <!-- STEP 4 -->
+  <div class="step" id="step4">
+    <p class="big-msg" id="celebTitle"></p>
+    <p class="personalized-msg" id="celebMsg"></p>
+    <div class="from-badge" id="celebFrom"></div>
+    <button class="magic-btn btn-primary" style="margin-top:2.5rem" onclick="goStep(5)">See the full message 💌</button>
+  </div>
+
+  <!-- STEP 5 -->
+  <div class="step" id="step5">
+    <p class="big-msg" id="finalTitle" style="font-size:clamp(2.5rem,7vw,4.5rem)"></p>
+    <p class="personalized-msg" id="finalMsg" style="max-width:580px;margin-top:1.5rem"></p>
+    <div class="from-badge" style="margin-top:1.5rem" id="finalFrom"></div>
+    <div style="display:flex;gap:0.75rem;margin-top:2rem;flex-wrap:wrap;justify-content:center">
+      <button class="magic-btn btn-primary" onclick="replayAll()" style="padding:0.85rem 2rem;font-size:0.9rem">Replay ↺</button>
+      <a href="index.html" class="magic-btn btn-secondary" style="padding:0.85rem 2rem;font-size:0.9rem;text-decoration:none;display:inline-block">Create yours ✨</a>
+    </div>
+  </div>
+</div>
+
+<div class="progress" id="progressBar">
+  <div class="dot active" id="dot1"></div>
+  <div class="dot" id="dot2"></div>
+  <div class="dot" id="dot3"></div>
+  <div class="dot" id="dot4"></div>
+  <div class="dot" id="dot5"></div>
+</div>
+
+<script>
+  // ═══════════════════════════════════════════════════════════
+  // NOTE: gsap.registerPlugin(TextPlugin) is handled by the
+  // resilient loader in <head>. Do NOT call it again here —
+  // TextPlugin may not be defined if the CDN failed, and that
+  // was exactly the crash seen in the console screenshot.
+  // ═══════════════════════════════════════════════════════════
+
+  // ═══════════════════════════════════════════════════════════
+  // FIX 2: ALL constants declared at TOP of script
+  // ROOT CAUSE of the blank screen: occasionEmojis was declared
+  // with `const` AFTER initExperience() called buildFloatingParticles()
+  // which referenced it. `const` is NOT hoisted — so the engine
+  // threw "Cannot access before initialization" and crashed the
+  // entire script, leaving a blank page.
+  // Solution: move ALL lookup tables to the very top.
+  // ═══════════════════════════════════════════════════════════
+
+  const OCCASION_EMOJIS = {
+    Birthday:    ['🎂','🎉','🎈','🎁','✨','🥳','🎊'],
+    Anniversary: ['💍','💕','🌹','✨','💖','🥂','💫'],
+    Compliment:  ['✨','💫','⭐','🌟','💎','🙌','💜'],
+    Impress:     ['🔥','💥','⚡','✨','😎','💯','🚀'],
+    Flirty:      ['😏','💋','🥀','💖','✨','😉','💕'],
+    Friendship:  ['🤝','🫶','💜','✨','🌈','🎉','🥹'],
+    Custom:      ['🎁','✨','💫','🌟','💜','🎊','🎈'],
+  };
+
+  const STYLE_MESSAGES = {
+    Cute: {
+      celeb: (r,s) => `${r}, you make every room brighter just by being in it. ${s} thinks you're absolutely wonderful and wanted you to know! 🍬`,
+      final: (r,s) => `Dear ${r},\n\nYou have this magical way of making everything feel warmer and sweeter. Your smile, your energy, the way you care — it's all just perfect.\n\n${s} is so glad you exist. Keep being the wonderful human you are. 💜`,
+    },
+    Funny: {
+      celeb: (r,s) => `${r}, you're so awesome that even WiFi connects to you automatically! ${s} officially declares you a national treasure. 😂`,
+      final: (r,s) => `Dear ${r},\n\nScientists have confirmed: your vibes are dangerously high. Side effects include: uncontrollable smiling, accidental happiness, and an urge to share memes.\n\n${s} approves this message. Stay ridiculous. 🤡✨`,
+    },
+    Romantic: {
+      celeb: (r,s) => `${r}, in a universe of billions, ${s} is endlessly grateful the stars aligned and brought you into this story. You are poetry in motion. 🌹`,
+      final: (r,s) => `Dear ${r},\n\nSome people read about magic in books. ${s} found it in you — in the way you laugh, in the warmth you carry, in quiet moments that feel extraordinary.\n\nYou are everything beautiful, distilled into one person. 💕`,
+    },
+    Savage: {
+      celeb: (r,s) => `${r}, let's be real — you're operating on a completely different level. ${s} had to send this because watching you be that amazing deserved acknowledgement. 🔥`,
+      final: (r,s) => `Dear ${r},\n\nOthers are out here doing okay. You? You're out here THRIVING. Unbothered. Winning.\n\n${s} sees you. The rest? They can't handle it.\n\nStay dangerous. 💅🔥`,
+    },
+    Emotional: {
+      celeb: (r,s) => `${r}… there are no words big enough for how much ${s} appreciates you. But this is a tiny attempt to say: you matter more than you know. 🥺`,
+      final: (r,s) => `Dear ${r},\n\nYou are one of the most important people in my world. The way you show up — for others, for yourself — it's something truly rare.\n\n${s} needed you to know: you are so deeply loved. Always. 💙`,
+    },
+  };
+
+  // ═══════════════════════════════════════════════════════════
+  // FIX 3: Single mutable state variable, declared once at top
+  // ═══════════════════════════════════════════════════════════
+  let currentStep = 1;
+  let data        = null; // set by loadData()
+
+  // ═══════════════════════════════════════════════════════════
+  // loadData() — reads from localStorage (both key formats) +
+  // ALSO checks URL params directly as a reliable fallback.
+  // Custom message is read from 'custom' field in stored data
+  // OR from the ?msg= URL param set by index.html.
+  // ═══════════════════════════════════════════════════════════
+  function loadData() {
+    const params = new URLSearchParams(location.search);
+    const id     = params.get('id');
+
+    console.log('[WishCraft] Boot — URL id:', id);
+    if (!id) { console.warn('[WishCraft] No id param in URL'); return null; }
+
+    // ── Try localStorage (both key formats) ─────────────────
+    const keys = ['wc_' + id, 'wc:' + id, id];
+    for (const key of keys) {
+      try {
+        const raw = localStorage.getItem(key);
+        if (raw) {
+          const parsed = JSON.parse(raw);
+          if (parsed && parsed.sender && parsed.receiver) {
+            console.log('[WishCraft] Data loaded from localStorage key:', key, parsed);
+            // Merge in URL param overrides (most reliable for sharing)
+            if (params.get('msg'))      parsed.custom   = decodeURIComponent(params.get('msg'));
+            if (params.get('sender'))   parsed.sender   = decodeURIComponent(params.get('sender'));
+            if (params.get('receiver')) parsed.receiver = decodeURIComponent(params.get('receiver'));
+            if (params.get('occasion')) parsed.occasion = decodeURIComponent(params.get('occasion'));
+            if (params.get('style'))    parsed.style    = decodeURIComponent(params.get('style'));
+            return parsed;
+          }
+        }
+      } catch (e) {
+        console.warn('[WishCraft] Parse error for key:', key, e);
+      }
+    }
+
+    // ── Fallback: read ALL data directly from URL params ────
+    // This makes links work cross-device without any backend.
+    const urlSender   = params.get('sender');
+    const urlReceiver = params.get('receiver');
+    if (urlSender && urlReceiver) {
+      const fromUrl = {
+        sender:   decodeURIComponent(urlSender),
+        receiver: decodeURIComponent(urlReceiver),
+        occasion: decodeURIComponent(params.get('occasion') || 'Compliment'),
+        style:    decodeURIComponent(params.get('style')    || 'Cute'),
+        custom:   params.get('msg') ? decodeURIComponent(params.get('msg')) : '',
+      };
+      console.log('[WishCraft] Data read from URL params:', fromUrl);
+      return fromUrl;
+    }
+
+    // ── Last resort: try base64 decode of the id itself ─────
+    try {
+      const padded  = id + '=='.slice((id.length % 4 === 0) ? 4 : id.length % 4);
+      const decoded = JSON.parse(decodeURIComponent(atob(padded)));
+      if (decoded && decoded.sender && decoded.receiver) {
+        console.log('[WishCraft] Data decoded from id itself:', decoded);
+        return decoded;
+      }
+    } catch (e) { /* not a base64 payload — fine */ }
+
+    console.warn('[WishCraft] No valid data found for id:', id);
+    return null;
+  }
+
+  // ═══════════════════════════════════════════════════════════
+  // FIX 5: Safe fallback — always shows UI, never blank screen
+  // ═══════════════════════════════════════════════════════════
+  function showFallback() {
+    console.warn('[WishCraft] Showing fallback UI');
+    document.getElementById('scene').innerHTML = `
+      <div class="no-data">
+        <div style="font-size:3.5rem;margin-bottom:1.25rem">💌</div>
+        <h2>Link not found</h2>
+        <p>
+          This link was probably created in a different browser or device.<br/><br/>
+          <strong style="color:#c084fc">Ask your friend to share the link again</strong>
+          from the same browser where they created it — or create your own!
+        </p>
+        <a href="index.html" class="back-link">Create a New Wish ✨</a>
+      </div>`;
+    document.getElementById('progressBar').style.display = 'none';
+  }
+
+  // ═══════════════════════════════════════════════════════════
+  // STEP MACHINE
+  // ═══════════════════════════════════════════════════════════
+  function showStep(n) {
+    document.querySelectorAll('.step').forEach((s, i) => {
+      s.classList.toggle('active', i + 1 === n);
+    });
+    for (let i = 1; i <= 5; i++) {
+      const d = document.getElementById('dot' + i);
+      if (d) d.classList.toggle('active', i <= n);
+    }
+    currentStep = n;
+    console.log('[WishCraft] Step →', n);
+  }
+
+  // ═══════════════════════════════════════════════════════════
+  // FIX 6: Single canonical goStep() — was defined TWICE before.
+  // The first copy (lines ~526-537) was incomplete and didn't call
+  // setupStep3/setupStep5. The second definition shadowed it but
+  // JS function declarations hoist, causing unpredictable behavior.
+  // Now there is exactly ONE goStep.
+  // ═══════════════════════════════════════════════════════════
+  function goStep(n) {
+    const curr = document.querySelector('.step.active');
+    if (!curr) { showStep(n); return; } // safety guard
+
+    gsap.to(curr, {
+      opacity: 0, scale: 0.9, y: -30,
+      duration: 0.45, ease: 'power2.in',
+      onComplete: () => {
+        showStep(n);
+        const next = document.querySelector('.step.active');
+        gsap.fromTo(next,
+          { opacity: 0, scale: 0.92, y: 40 },
+          { opacity: 1, scale: 1,    y: 0,  duration: 0.6, ease: 'back.out(1.4)' }
+        );
+        // Per-step setup fires AFTER transition completes
+        if (n === 3) setupStep3();
+        if (n === 5) setupStep5();
+      }
+    });
+  }
+
+  // ═══════════════════════════════════════════════════════════
+  // STEP 1 — Typewriter greeting
+  // ═══════════════════════════════════════════════════════════
+  function startStep1() {
+    showStep(1);
+    const heyEl = document.getElementById('heyText');
+    const subEl = document.getElementById('step1Sub');
+    if (!heyEl) { console.error('[WishCraft] #heyText missing'); return; }
+
+    const text = 'Hey ' + data.receiver + '…';
+    const afterType = function() {
+      if (subEl) {
+        gsap.fromTo(subEl,
+          { opacity: 0, y: 20 },
+          { opacity: 1, y: 0, duration: 0.7, ease: 'power2.out', delay: 0.4 }
+        );
+      }
+      setTimeout(function() { goStep(2); }, 2800);
+    };
+
+    if (window._textPluginReady) {
+      // Happy path: GSAP TextPlugin loaded OK
+      gsap.to(heyEl, {
+        duration: 1.8,
+        text:     { value: text, delimiter: '' },
+        ease:     'none',
+        delay:    0.5,
+        onComplete: afterType,
+      });
+    } else {
+      // Fallback: CDN failed — use native typewriter
+      console.log('[WishCraft] Using native typewriter (TextPlugin unavailable)');
+      setTimeout(function() { nativeTypewriter(heyEl, text, 1.8, afterType); }, 500);
+    }
+  }
+
+  // ═══════════════════════════════════════════════════════════
+  // STEP 3 — Sender reveal
+  // FIX 7: Was attached to a dead addEventListener and also
+  // called via `origGoStep` alias which pointed to the wrong copy.
+  // Now a plain function called directly by goStep().
+  // ═══════════════════════════════════════════════════════════
+  function setupStep3() {
+    document.getElementById('orb3').style.opacity = '1';
+    const el = document.getElementById('senderReveal');
+    if (!el) return;
+
+    const text = data.sender + ' has something for you 💌';
+    if (window._textPluginReady) {
+      gsap.to(el, {
+        duration: 1.4,
+        text:     { value: text, delimiter: '' },
+        ease:     'none',
+        delay:    0.4,
+      });
+    } else {
+      // Native fallback
+      setTimeout(function() { nativeTypewriter(el, text, 1.4, null); }, 400);
+    }
+  }
+
+  // ═══════════════════════════════════════════════════════════
+  // STEP 4 — Celebration
+  // ═══════════════════════════════════════════════════════════
+  function triggerCelebration() {
+    goStep(4);
+    setTimeout(() => {
+      setupStep4();
+      startEmojiRain();
+      startConfetti();
+    }, 650);
+  }
+
+  function setupStep4() {
+    const msgs = STYLE_MESSAGES[data.style] || STYLE_MESSAGES.Cute;
+
+    const TITLES = {
+      Birthday:    '🎂 Happy Birthday!',
+      Anniversary: '💍 Happy Anniversary!',
+      Compliment:  '✨ You Are Incredible!',
+      Impress:     '🔥 You Are On Fire!',
+      Flirty:      '😏 Someone Is Thinking Of You…',
+      Friendship:  '🫶 To My Favourite Person',
+      Custom:      '💫 A Special Message',
+    };
+
+    const titleEl = document.getElementById('celebTitle');
+    const msgEl   = document.getElementById('celebMsg');
+    const fromEl  = document.getElementById('celebFrom');
+
+    if (titleEl) titleEl.textContent = TITLES[data.occasion] || '💫 A Special Message';
+
+    // FIX: Show custom message if provided, otherwise use style default
+    if (msgEl) {
+      if (data.custom && data.custom.trim()) {
+        // User wrote a personal note — show it prominently
+        msgEl.textContent = data.custom.trim();
+        console.log('[WishCraft] Showing custom message:', data.custom);
+      } else {
+        msgEl.textContent = msgs.celeb(data.receiver, data.sender);
+      }
+    }
+
+    if (fromEl) fromEl.innerHTML = `💌 &nbsp;From ${data.sender} with love`;
+
+    gsap.from('#celebTitle', { scale:0.6, opacity:0, duration:0.7, ease:'back.out(2)', delay:0.1 });
+    gsap.from('#celebMsg',   { y:30,      opacity:0, duration:0.8, ease:'power3.out',  delay:0.5 });
+    gsap.from('#celebFrom',  { y:20,      opacity:0, duration:0.6, ease:'power3.out',  delay:0.9 });
+  }
+
+  // ═══════════════════════════════════════════════════════════
+  // STEP 5 — Final message
+  // ═══════════════════════════════════════════════════════════
+  function setupStep5() {
+    const msgs = STYLE_MESSAGES[data.style] || STYLE_MESSAGES.Cute;
+
+    const FINAL_TITLES = {
+      Birthday:    `Happy Birthday, ${data.receiver}! 🎂`,
+      Anniversary: `Happy Anniversary! 💍`,
+      Compliment:  `You are amazing, ${data.receiver} 💫`,
+      Impress:     `${data.receiver}, you're legendary 🔥`,
+      Flirty:      `Hey ${data.receiver}… 😏`,
+      Friendship:  `For my wonderful friend ${data.receiver} 🫶`,
+      Custom:      `For ${data.receiver} 💜`,
+    };
+
+    const titleEl = document.getElementById('finalTitle');
+    const msgEl   = document.getElementById('finalMsg');
+    const fromEl  = document.getElementById('finalFrom');
+
+    if (titleEl) titleEl.textContent = FINAL_TITLES[data.occasion] || `You are amazing, ${data.receiver} 💫`;
+
+    // FIX: If custom message exists, use it in the final step too
+    if (msgEl) {
+      if (data.custom && data.custom.trim()) {
+        msgEl.textContent = data.custom.trim();
+      } else {
+        msgEl.textContent = msgs.final(data.receiver, data.sender);
+      }
+    }
+
+    if (fromEl)  fromEl.innerHTML    = `✨ &nbsp;${data.sender} wrote this for you`;
+
+    gsap.from('#finalTitle', { scale:0.7, opacity:0, duration:0.9, ease:'back.out(1.8)', delay:0.1 });
+    gsap.from('#finalMsg',   { y:40,      opacity:0, duration:1,   ease:'power3.out',   delay:0.5 });
+    gsap.from('#finalFrom',  { y:20,      opacity:0, duration:0.7, ease:'power3.out',   delay:1.1 });
+
+    setTimeout(starBurst, 1200);
+  }
+
+  // ═══════════════════════════════════════════════════════════
+  // FLOATING PARTICLES (Step 3 ambience)
+  // FIX 8: OCCASION_EMOJIS now guaranteed to be defined above
+  // when this function runs — the original crash point is fixed.
+  // ═══════════════════════════════════════════════════════════
+  function buildFloatingParticles() {
+    const emojis    = OCCASION_EMOJIS[data.occasion] || OCCASION_EMOJIS.Custom;
+    const container = document.getElementById('floatParts');
+    if (!container) return;
+
+    for (let i = 0; i < 14; i++) {
+      const el = document.createElement('div');
+      el.className   = 'fp';
+      el.textContent = emojis[i % emojis.length];
+      el.style.cssText = `
+        left:   ${Math.random() * 90 + 5}%;
+        bottom: ${Math.random() * 40}%;
+        --dur:  ${(Math.random() * 4 + 4).toFixed(1)}s;
+        --del: -${(Math.random() * 8).toFixed(1)}s;
+      `;
+      container.appendChild(el);
+    }
+  }
+
+  // ═══════════════════════════════════════════════════════════
+  // EMOJI RAIN (Step 4)
+  // FIX 9: Switched from CSS animation-duration (unreliable on
+  // dynamically created elements) to GSAP tweens for consistent,
+  // smooth physics across all browsers.
+  // ═══════════════════════════════════════════════════════════
+  function startEmojiRain() {
+    const emojis = OCCASION_EMOJIS[data.occasion] || OCCASION_EMOJIS.Custom;
+    let count = 0;
+
+    function drop() {
+      if (count >= 60) return;
+      count++;
+
+      const el = document.createElement('div');
+      el.className   = 'rain-emoji';
+      el.textContent = emojis[Math.floor(Math.random() * emojis.length)];
+      el.style.cssText = `
+        position: fixed;
+        top: -60px;
+        left: ${Math.random() * 100}vw;
+        font-size: ${(Math.random() * 1.5 + 1.2).toFixed(1)}rem;
+        z-index: 5;
+        pointer-events: none;
+      `;
+      document.body.appendChild(el);
+
+      gsap.to(el, {
+        y:        window.innerHeight + 120,
+        x:        (Math.random() - 0.5) * 140,
+        rotation: Math.random() * 360,
+        opacity:  0,
+        duration: Math.random() * 2 + 2,
+        delay:    Math.random() * 1.5,
+        ease:     'power1.in',
+        onComplete: () => el.remove(),
+      });
+
+      setTimeout(drop, 80);
+    }
+
+    drop();
+  }
+
+  // ═══════════════════════════════════════════════════════════
+  // CONFETTI CANVAS
+  // ═══════════════════════════════════════════════════════════
+  function startConfetti() {
+    const canvas = document.getElementById('canvas');
+    const ctx    = canvas.getContext('2d');
+    canvas.width  = window.innerWidth;
+    canvas.height = window.innerHeight;
+
+    const COLORS = ['#a855f7','#6366f1','#ec4899','#fbbf24','#34d399','#60a5fa','#f472b6'];
+
+    const pieces = Array.from({ length: 180 }, () => ({
+      x:    Math.random() * canvas.width,
+      y:    Math.random() * canvas.height - canvas.height,
+      w:    Math.random() * 12 + 5,
+      h:    Math.random() * 5 + 3,
+      col:  COLORS[Math.floor(Math.random() * COLORS.length)],
+      rot:  Math.random() * 360,
+      vx:   Math.random() * 4 - 2,
+      vy:   Math.random() * 3 + 2,
+      vr:   Math.random() * 4 - 2,
+      op:   Math.random() * 0.7 + 0.3,
+    }));
+
+    let frame = 0;
+    const MAX  = 220;
+
+    (function draw() {
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+      const fade = Math.max(0, 1 - frame / MAX);
+
+      pieces.forEach(p => {
+        ctx.save();
+        ctx.globalAlpha = p.op * fade;
+        ctx.translate(p.x, p.y);
+        ctx.rotate(p.rot * Math.PI / 180);
+        ctx.fillStyle = p.col;
+        ctx.beginPath();
+        ctx.ellipse(0, 0, p.w / 2, p.h / 2, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+
+        p.x  += p.vx;
+        p.y  += p.vy;
+        p.rot += p.vr;
+        p.vy += 0.06; // gravity
+      });
+
+      frame++;
+      if (frame < MAX) requestAnimationFrame(draw);
+      else ctx.clearRect(0, 0, canvas.width, canvas.height);
+    })();
+  }
+
+  // ═══════════════════════════════════════════════════════════
+  // STAR BURST (Step 5)
+  // ═══════════════════════════════════════════════════════════
+  function starBurst() {
+    const stars = ['⭐','🌟','✨','💫'];
+    const cx    = window.innerWidth / 2;
+    const cy    = window.innerHeight / 2;
+
+    for (let i = 0; i < 18; i++) {
+      const el = document.createElement('div');
+      el.textContent   = stars[i % stars.length];
+      el.style.cssText = `position:fixed;left:${cx}px;top:${cy}px;font-size:1.5rem;z-index:8;pointer-events:none;opacity:0;`;
+      document.body.appendChild(el);
+
+      const angle = (i / 18) * Math.PI * 2;
+      const dist  = Math.random() * 200 + 80;
+
+      gsap.to(el, { opacity: 1, duration: 0.15 });
+      gsap.to(el, {
+        x:        Math.cos(angle) * dist,
+        y:        Math.sin(angle) * dist,
+        opacity:  0,
+        scale:    0,
+        duration: 1.4,
+        ease:     'power2.out',
+        onComplete: () => el.remove(),
+      });
+    }
+  }
+
+  // ═══════════════════════════════════════════════════════════
+  // REPLAY
+  // ═══════════════════════════════════════════════════════════
+  function replayAll() {
+    // ── 1. Kill ALL running GSAP tweens so nothing keeps animating
+    //       in the background and fighting our reset.
+    gsap.globalTimeline.clear();
+
+    // ── 2. Clear confetti canvas
+    const canvas = document.getElementById('canvas');
+    const ctx    = canvas.getContext('2d');
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+    // ── 3. Remove every falling rain emoji from the DOM
+    document.querySelectorAll('.rain-emoji').forEach(e => e.remove());
+
+    // ── 4. Remove any star-burst emojis that might still be flying
+    document.querySelectorAll('[style*="z-index:8"]').forEach(e => {
+      if (e.style.position === 'fixed') e.remove();
+    });
+
+    // ── 5. Reset orb glow
+    document.getElementById('orb3').style.opacity = '0';
+
+    // ── 6. Hard-reset ALL step elements — clear GSAP inline styles
+    //       AND text content so nothing from the previous run bleeds
+    //       through. This is the core replay bug fix.
+    document.querySelectorAll('.step').forEach(step => {
+      // Remove GSAP's inline opacity/transform so CSS .active takes over
+      gsap.set(step, { clearProps: 'all' });
+      step.classList.remove('active');
+    });
+
+    // ── 7. Reset text content of all dynamic text nodes
+    const ids = ['heyText','senderReveal','celebTitle','celebMsg',
+                 'celebFrom','finalTitle','finalMsg','finalFrom'];
+    ids.forEach(id => {
+      const el = document.getElementById(id);
+      if (el) { el.textContent = ''; gsap.set(el, { clearProps: 'all' }); }
+    });
+
+    // ── 8. Reset subtitle visibility
+    const subEl = document.getElementById('step1Sub');
+    if (subEl) {
+      subEl.style.opacity   = '0';
+      subEl.style.transform = '';
+      gsap.set(subEl, { clearProps: 'all' });
+      subEl.style.opacity = '0'; // re-apply after clearProps
+    }
+
+    // ── 9. Clear floating particles so they re-build fresh
+    const floatParts = document.getElementById('floatParts');
+    if (floatParts) floatParts.innerHTML = '';
+
+    // ── 10. Rebuild particles and start from step 1
+    buildFloatingParticles();
+    showStep(1);
+
+    // Small delay so the DOM settles before animations fire
+    setTimeout(startStep1, 80);
+  }
+
+  // ═══════════════════════════════════════════════════════════
+  // FIX 10: BOOT — correct execution order enforced:
+  //
+  //   [1] Constants (OCCASION_EMOJIS, STYLE_MESSAGES) — defined ✓
+  //   [2] loadData()  — reads localStorage, returns object or null
+  //   [3] if data OK  → initExperience() → buildFloatingParticles()
+  //                                      → startStep1()
+  //       if data BAD → showFallback()   → friendly error UI
+  //
+  // Previously: initExperience() was called BEFORE the constants
+  // were declared, crashing on `occasionEmojis` reference.
+  // ═══════════════════════════════════════════════════════════
+  function initExperience() {
+    console.log('[WishCraft] Starting experience —',
+      'receiver:', data.receiver,
+      '| occasion:', data.occasion,
+      '| style:', data.style
+    );
+
+    // Safe: OCCASION_EMOJIS is already defined above ✓
+    buildFloatingParticles();
+
+    // Kick off the 5-step flow
+    startStep1();
+  }
+
+  // ── Entry point ──
+  // Wait for the resilient script loader (in <head>) to finish
+  // loading GSAP + TextPlugin before running any animation code.
+  // This prevents "gsap is not defined" and "TextPlugin is not defined"
+  // crashes when CDNs are slow or blocked.
+  function boot() {
+    data = loadData();
+    if (data) {
+      initExperience();
+    } else {
+      showFallback();
+    }
+  }
+
+  if (typeof gsap !== 'undefined') {
+    // Scripts already loaded (synchronous execution or cache hit)
+    boot();
+  } else {
+    // Wait for the async loader to fire the custom event
+    document.addEventListener('scriptsReady', boot, { once: true });
+    // Ultimate safety net: if event never fires, boot after 6 s
+    setTimeout(function() {
+      if (!data) {
+        console.warn('[WishCraft] scriptsReady timeout — booting anyway');
+        boot();
+      }
+    }, 6000);
+  }
+
+  // ── Resize ──
+  window.addEventListener('resize', () => {
+    const c = document.getElementById('canvas');
+    if (c) { c.width = window.innerWidth; c.height = window.innerHeight; }
+  });
+</script>
+</body>
+</html>
